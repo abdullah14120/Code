@@ -545,7 +545,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
         RequestStatus.SUBMITTED.name -> Triple("طلب جديد - بانتظار الموافقة أو الرفض", AdminAmber, Color(0xFF451A03))
         RequestStatus.REJECTED.name -> Triple("مرفوض", AdminRed, Color(0xFF450A0A))
         RequestStatus.PRE_APPROVED.name -> if (serviceType == ServiceType.REMOTE_APP_ACTIVATION) {
-            Triple("بانتظار إجابة المستخدم وتثبيت تطبيق Red", AdminPurple, Color(0xFF3B0764))
+            Triple("بانتظار إجابة المستخدم وتثبيت التطبيق المطلوب", AdminPurple, Color(0xFF3B0764))
         } else {
             Triple("مقبول - جاري عداد المراجعة", AdminPurple, Color(0xFF3B0764))
         }
@@ -924,7 +924,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "يقوم المستخدم حالياً بالإجابة على سؤال (هل الرقم مفعل؟) وتثبيت حزمة Red (com.target.app) عبر متجر Abdullah. سينتقل الطلب تلقائياً إلى مرحلة المعالجة فور ضغطه على (استكمال التفعيل).",
+                                    text = "يقوم المستخدم حالياً بالإجابة على سؤال (هل الرقم مفعل؟) وتثبيت حزمة التطبيق المختار (Red / Blue / Gold) عبر متجر Abdullah. سينتقل الطلب تلقائياً إلى مرحلة المعالجة فور ضغطه على (استكمال التفعيل).",
                                     fontSize = 12.sp,
                                     color = AdminTextSecondary,
                                     lineHeight = 18.sp
