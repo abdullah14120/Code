@@ -21,10 +21,10 @@ data class SupportRequest(
     enum class Status {
         SUBMITTED,          // في انتظار موافقة أو رفض الأدمن
         REJECTED,           // تم رفض الطلب
-        PRE_APPROVED,       // تم قبول الطلب (أسئلة التفعيل أو عداد المراجعة)
+        PRE_APPROVED,       // تم قبول الطلب (أسئلة التفعيل عن بُعد أو عداد المراجعة)
         APPROVED,           // واجهة الإيداع أو جاهزية ملف الـ ZIP للتفعيل
         RECEIPT_SUBMITTED,  // تم إرفاق السند
-        PROCESSING,         // جاري المعالجة / انتظار إرسال ملف الـ ZIP من الأدمن
+        PROCESSING,         // جاري المعالجة / استعادة ملف التفعيل الذكي ZIP
         COMPLETED           // تم الحل بنجاح
     }
 
