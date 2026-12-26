@@ -56,7 +56,6 @@ object SmartDataRestoreManager {
                 zipFile
             )
 
-            // منح الحزمة المستهدفة صلاحية قراءة ملف الـ ZIP المؤقت
             context.grantUriPermission(
                 targetPackage,
                 contentUri,
@@ -69,7 +68,6 @@ object SmartDataRestoreManager {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
 
-            // التحقق من أن الحزمة المستهدفة تحتوي على كود الاستقبال (SmartRestoreActivity)
             val resolveInfo = context.packageManager.resolveActivity(restoreIntent, 0)
             if (resolveInfo == null) {
                 return@withContext PrepareZipResult.Error(
