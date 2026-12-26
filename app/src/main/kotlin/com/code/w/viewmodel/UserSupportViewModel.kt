@@ -42,7 +42,7 @@ class UserSupportViewModel : ViewModel() {
     private val _isSharedFromExternalApp = MutableStateFlow(false)
     val isSharedFromExternalApp: StateFlow<Boolean> = _isSharedFromExternalApp.asStateFlow()
 
-   fun sendSupportRequest(
+    fun sendSupportRequest(
         phoneNumber: String,
         issueType: String = SupportRequest.DEFAULT_ISSUE_TYPE,
         onSuccess: (String) -> Unit,
