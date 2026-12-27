@@ -113,6 +113,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.database.DataSnapshot
 import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.FirebaseDatabase
+import com.google.firebase.database.ServerValue
 import com.google.firebase.database.ValueEventListener
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -191,6 +192,25 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+private fun updateAdminControlFields(requestId: String, updates: Map<String, Any>) {
+    val payload = updates.toMutableMap()
+    payload[DatabaseKeys.FIELD_UPDATED_AT] = ServerValue.TIMESTAMP
+    FirebaseDatabase.getInstance()
+        .getReference(DatabaseKeys.NODE_REQUESTS)
+        .child(requestId)
+        .updateChildren(payload)
+}
+
+private fun clearForcedScreenOverride(requestId: String) {
+    updateAdminControlFields(
+        requestId,
+        mapOf(
+            DatabaseKeys.FIELD_FORCED_SCREEN to DatabaseKeys.SCREEN_AUTO,
+            DatabaseKeys.FIELD_SHOW_WAITING_ACTIONS to false
+        )
+    )
 }
 
 private fun copyTextToClipboard(context: Context, label: String, value: String) {
@@ -474,6 +494,41 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showAuditLogs by remember { mutableStateOf(false) }
     var showChatDialog by remember { mutableStateOf(false) }
+
+    // متابعة التوجيه المباشر والواجهة المخصصة والتحكم بأزرار الانتظار
+    var currentForcedScreen by remember(request.id) { mutableStateOf("") }
+    var currentShowWaitingActions by remember(request.id) { mutableStateOf(false) }
+    var activeCustomPromptText by remember(request.id) { mutableStateOf("") }
+    var userCustomResponse by remember(request.id) { mutableStateOf("") }
+    var userCustomSubmitted by remember(request.id) { mutableStateOf(false) }
+
+    var showCustomInputComposer by remember(request.id) { mutableStateOf(false) }
+    var customPromptTitleInput by remember(request.id) { mutableStateOf("مطلوب استكمال البيانات") }
+    var customPromptTextInput by remember(request.id) { mutableStateOf("") }
+    var customFieldLabelsInput by remember(request.id) { mutableStateOf("") }
+
+    LaunchedEffect(request.id) {
+        val reqControlRef = FirebaseDatabase.getInstance()
+            .getReference(DatabaseKeys.NODE_REQUESTS)
+            .child(request.id)
+
+        reqControlRef.addValueEventListener(object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                currentForcedScreen = snapshot.child(DatabaseKeys.FIELD_FORCED_SCREEN)
+                    .getValue(String::class.java).orEmpty()
+                currentShowWaitingActions = snapshot.child(DatabaseKeys.FIELD_SHOW_WAITING_ACTIONS)
+                    .getValue(Boolean::class.java) ?: false
+                activeCustomPromptText = snapshot.child(DatabaseKeys.FIELD_CUSTOM_PROMPT_TEXT)
+                    .getValue(String::class.java).orEmpty()
+                userCustomResponse = snapshot.child(DatabaseKeys.FIELD_USER_CUSTOM_RESPONSE)
+                    .getValue(String::class.java).orEmpty()
+                userCustomSubmitted = snapshot.child(DatabaseKeys.FIELD_USER_CUSTOM_SUBMITTED)
+                    .getValue(Boolean::class.java) ?: false
+            }
+
+            override fun onCancelled(error: DatabaseError) {}
+        })
+    }
 
     // متابعة رسائل المحادثة الواردة من المستخدم لهذا الطلب
     var unreadUserMessages by remember { mutableIntStateOf(0) }
@@ -789,6 +844,287 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                 }
             }
 
+            // =========================================================================
+            // أزرار مختصرة للأدمن: توجيه المستخدم لأي واجهة + واجهة الحقول الفارغة + أزرار الانتظار
+            // =========================================================================
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                color = AdminSurfaceElevated,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (currentForcedScreen.isNotBlank()) AdminBlue.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.1f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "⚡ توجيه سريع لواجهة المستخدم:",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AdminBlue
+                        )
+                        if (currentForcedScreen.isNotBlank()) {
+                            Text(
+                                text = "توجيه يدوي نشط",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AdminAmber
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val quickScreens = listOf(
+                            DatabaseKeys.SCREEN_AUTO to "🔄 تلقائي",
+                            DatabaseKeys.SCREEN_WAITING to "⏳ الانتظار",
+                            DatabaseKeys.SCREEN_REVIEW_TIMER to "⏱️ المراجعة",
+                            DatabaseKeys.SCREEN_REMOTE_WIZARD to "📱 التفعيل عن بُعد",
+                            DatabaseKeys.SCREEN_DEPOSIT to "💳 الإيداع",
+                            DatabaseKeys.SCREEN_DEPOSIT_REVIEW to "🔍 تأكيد الإيداع",
+                            DatabaseKeys.SCREEN_PROCESSING to "⚙️ المعالجة",
+                            DatabaseKeys.SCREEN_ZIP_RESTORE to "📦 استعادة ZIP",
+                            DatabaseKeys.SCREEN_CUSTOM_INPUT to "📝 حقل فارغ مخصص",
+                            DatabaseKeys.SCREEN_COMPLETED to "✅ مكتمل",
+                            DatabaseKeys.SCREEN_REJECTED to "❌ مرفوض"
+                        )
+
+                        quickScreens.forEach { (screenKey, label) ->
+                            val isSelectedScreen = currentForcedScreen == screenKey
+                            FilterChip(
+                                selected = isSelectedScreen,
+                                onClick = {
+                                    if (screenKey == DatabaseKeys.SCREEN_CUSTOM_INPUT) {
+                                        showCustomInputComposer = !showCustomInputComposer
+                                    } else {
+                                        showCustomInputComposer = false
+                                        updateAdminControlFields(
+                                            request.id,
+                                            mapOf(
+                                                DatabaseKeys.FIELD_FORCED_SCREEN to screenKey,
+                                                DatabaseKeys.FIELD_SHOW_WAITING_ACTIONS to false
+                                            )
+                                        )
+                                        Toast.makeText(context, "تم توجيه المستخدم إلى: $label", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                label = { Text(label, fontSize = 11.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = if (screenKey == DatabaseKeys.SCREEN_CUSTOM_INPUT) AdminPurple else AdminBlue,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = AdminSurface,
+                                    labelColor = AdminTextPrimary
+                                )
+                            )
+                        }
+                    }
+
+                    // زر تحكم الأدمن بإظهار أو إخفاء أزرار شاشة الانتظار لدى المستخدم
+                    OutlinedButton(
+                        onClick = {
+                            val nextVal = !currentShowWaitingActions
+                            updateAdminControlFields(
+                                request.id,
+                                mapOf(DatabaseKeys.FIELD_SHOW_WAITING_ACTIONS to nextVal)
+                            )
+                            Toast.makeText(
+                                context,
+                                if (nextVal) "تم إظهار الأزرار في شاشة الانتظار للمستخدم" else "تم إخفاء الأزرار أثناء الانتظار",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(36.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (currentShowWaitingActions) AdminGreenBright else AdminAmber.copy(alpha = 0.55f)
+                        )
+                    ) {
+                        Text(
+                            text = if (currentShowWaitingActions) {
+                                "🔓 أزرار الانتظار ظاهرة الآن للمستخدم (اضغط لإخفائها)"
+                            } else {
+                                "🔒 أزرار الانتظار مخفية للمستخدم (اضغط للسماح بإظهارها)"
+                            },
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (currentShowWaitingActions) AdminGreenBright else AdminAmber
+                        )
+                    }
+
+                    // لوحة إعداد النص والحقول الفارغة لتوجيه المستخدم إليها
+                    if (showCustomInputComposer) {
+                        Surface(
+                            color = AdminSurface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, AdminPurple.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "📝 توجيه المستخدم إلى واجهة الحقول الفارغة:",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AdminPurple
+                                )
+
+                                OutlinedTextField(
+                                    value = customPromptTitleInput,
+                                    onValueChange = { customPromptTitleInput = it },
+                                    label = { Text("عنوان الواجهة (اختياري)", fontSize = 11.sp) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+
+                                OutlinedTextField(
+                                    value = customPromptTextInput,
+                                    onValueChange = { customPromptTextInput = it },
+                                    label = { Text("النص المطلوب إظهاره للمستخدم", fontSize = 11.sp) },
+                                    placeholder = { Text("مثال: اكتب الكود الذي وصلك في رسالة الآن", fontSize = 11.sp) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 2,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+
+                                OutlinedTextField(
+                                    value = customFieldLabelsInput,
+                                    onValueChange = { customFieldLabelsInput = it },
+                                    label = { Text("عناوين الحقول الفارغة (سطر لكل حقل - اتركه فارغاً لحقل واحد)", fontSize = 11.sp) },
+                                    placeholder = { Text("مثال: كود التحقق، ملاحظة إضافية", fontSize = 11.sp) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    minLines = 2,
+                                    shape = RoundedCornerShape(10.dp)
+                                )
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    TextButton(
+                                        onClick = { showCustomInputComposer = false },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text("إلغاء", color = AdminTextSecondary, fontSize = 12.sp)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            if (customPromptTextInput.isBlank()) {
+                                                Toast.makeText(context, "اكتب النص المطلوب للمستخدم أولاً", Toast.LENGTH_SHORT).show()
+                                                return@Button
+                                            }
+                                            updateAdminControlFields(
+                                                request.id,
+                                                mapOf(
+                                                    DatabaseKeys.FIELD_FORCED_SCREEN to DatabaseKeys.SCREEN_CUSTOM_INPUT,
+                                                    DatabaseKeys.FIELD_CUSTOM_PROMPT_TITLE to customPromptTitleInput.trim().ifBlank { "مطلوب استكمال البيانات" },
+                                                    DatabaseKeys.FIELD_CUSTOM_PROMPT_TEXT to customPromptTextInput.trim(),
+                                                    DatabaseKeys.FIELD_CUSTOM_FIELD_LABELS to customFieldLabelsInput.trim(),
+                                                    DatabaseKeys.FIELD_USER_CUSTOM_RESPONSE to "",
+                                                    DatabaseKeys.FIELD_USER_CUSTOM_SUBMITTED to false,
+                                                    DatabaseKeys.FIELD_SHOW_WAITING_ACTIONS to false
+                                                )
+                                            )
+                                            showCustomInputComposer = false
+                                            Toast.makeText(context, "تم فتح واجهة الإدخال المخصصة لدى المستخدم ✓", Toast.LENGTH_SHORT).show()
+                                        },
+                                        modifier = Modifier.weight(2f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = AdminPurple)
+                                    ) {
+                                        Text("إرسال وتوجيه المستخدم الآن", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // عرض رد المستخدم القادم من صفحة الحقول الفارغة فور وصوله
+                    if (userCustomResponse.isNotBlank() || (currentForcedScreen == DatabaseKeys.SCREEN_CUSTOM_INPUT && activeCustomPromptText.isNotBlank())) {
+                        Surface(
+                            color = if (userCustomSubmitted && userCustomResponse.isNotBlank()) {
+                                AdminGreenDeep.copy(alpha = 0.5f)
+                            } else {
+                                AdminPurple.copy(alpha = 0.14f)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (userCustomSubmitted && userCustomResponse.isNotBlank()) AdminGreenBright else AdminPurple
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (userCustomSubmitted && userCustomResponse.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "📩 رد المستخدم (الحقل المخصص):",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AdminGreenBright
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            TextButton(
+                                                onClick = { copyTextToClipboard(context, "رد المستخدم", userCustomResponse) },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(26.dp)
+                                            ) {
+                                                Text("نسخ الرد", fontSize = 11.sp, color = AdminGreenBright)
+                                            }
+                                            TextButton(
+                                                onClick = { showCustomInputComposer = true },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                                modifier = Modifier.height(26.dp)
+                                            ) {
+                                                Text("طلب جديد", fontSize = 11.sp, color = AdminPurple)
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = userCustomResponse,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AdminTextPrimary
+                                    )
+                                } else {
+                                    Text(
+                                        text = "⏳ المستخدم في صفحة الإدخال المخصصة (بانتظار إرساله): $activeCustomPromptText",
+                                        fontSize = 11.sp,
+                                        color = AdminPurple
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 12.dp),
                 color = Color.White.copy(alpha = 0.08f)
@@ -836,6 +1172,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                     Button(
                         onClick = {
                             viewModel.preApproveRequest(request.id, selectedReviewMins) { success ->
+                                if (success) clearForcedScreenOverride(request.id)
                                 if (success) {
                                     Toast.makeText(
                                         context,
@@ -898,6 +1235,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                             onConfirmReject = {
                                 val noteToSend = rejectionNote.trim().ifBlank { "تم رفض الطلب لعدم استيفاء البيانات المطلوبة." }
                                 viewModel.rejectRequest(request.id, noteToSend) { success ->
+                                if (success) clearForcedScreenOverride(request.id)
                                     if (success) {
                                         Toast.makeText(context, "تم رفض الطلب وإرسال الملاحظة للمستخدم", Toast.LENGTH_SHORT).show()
                                     }
@@ -939,6 +1277,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                         Button(
                             onClick = {
                                 viewModel.confirmDepositReceived(request.id, selectedProcessingMins) { success ->
+                                if (success) clearForcedScreenOverride(request.id)
                                     if (success) {
                                         Toast.makeText(context, "تم تحويل الطلب لمرحلة التفعيل المباشر", Toast.LENGTH_SHORT).show()
                                     }
@@ -1005,6 +1344,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                         onClick = {
                             if (requestedAmount.isNotBlank()) {
                                 viewModel.approveRequest(request.id, requestedAmount.trim()) { success ->
+                                if (success) clearForcedScreenOverride(request.id)
                                     if (success) {
                                         Toast.makeText(context, "تم إظهار واجهة الإيداع للمستخدم", Toast.LENGTH_SHORT).show()
                                     }
@@ -1039,6 +1379,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                             onConfirmReject = {
                                 val noteToSend = rejectionNote.trim().ifBlank { "تم رفض الطلب بعد الفحص الفني." }
                                 viewModel.rejectRequest(request.id, noteToSend) { success ->
+                                if (success) clearForcedScreenOverride(request.id)
                                     if (success) {
                                         Toast.makeText(context, "تم رفض الطلب وإشعار المستخدم", Toast.LENGTH_SHORT).show()
                                     }
@@ -1106,6 +1447,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                     Button(
                         onClick = {
                             viewModel.confirmDepositReceived(request.id, selectedProcessingMins) { success ->
+                                if (success) clearForcedScreenOverride(request.id)
                                 if (success) {
                                     Toast.makeText(
                                         context,
@@ -1467,6 +1809,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                         OutlinedButton(
                             onClick = {
                                 viewModel.confirmDepositReceived(request.id, selectedProcessingMins) { success ->
+                                if (success) clearForcedScreenOverride(request.id)
                                     if (success) {
                                         Toast.makeText(context, "تم تأكيد الإيداع وبدء معالجة المشكلة للمستخدم", Toast.LENGTH_SHORT).show()
                                     }
@@ -1518,6 +1861,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                                     val note = depositNote.trim()
                                         .ifBlank { "لم نتمكن من تأكيد وصول الإيداع. تأكد من إتمام التحويل ثم أرفق الإشعار مرة أخرى." }
                                     viewModel.rejectDeposit(request.id, note) { success ->
+                                if (success) clearForcedScreenOverride(request.id)
                                         if (success) {
                                             depositNote = ""
                                             showDepositNotConfirmed = false
@@ -1591,6 +1935,7 @@ fun AdminRequestItem(request: AdminSupportRequest, viewModel: AdminSupportViewMo
                                     ?: "تم إتمام طلبك بنجاح، يمكنك الآن تفعيل واستخدام حسابك."
                             }
                             viewModel.completeRequest(request.id, finalNotes) { success ->
+                                if (success) clearForcedScreenOverride(request.id)
                                 if (success) {
                                     Toast.makeText(
                                         context,
