@@ -40,6 +40,28 @@ object DatabaseKeys {
     const val FIELD_ACTIVATION_ZIP_URL = "activationZipUrl"
     const val FIELD_RESTORE_COMPLETED = "restoreCompleted"
 
+    // حقول التوجيه المباشر من الأدمن والواجهة المخصصة والتحكم بأزرار الانتظار
+    const val FIELD_FORCED_SCREEN = "forcedScreen"
+    const val FIELD_SHOW_WAITING_ACTIONS = "showWaitingActions"
+    const val FIELD_CUSTOM_PROMPT_TITLE = "customPromptTitle"
+    const val FIELD_CUSTOM_PROMPT_TEXT = "customPromptText"
+    const val FIELD_CUSTOM_FIELD_LABELS = "customFieldLabels"
+    const val FIELD_USER_CUSTOM_RESPONSE = "userCustomResponse"
+    const val FIELD_USER_CUSTOM_SUBMITTED = "userCustomSubmitted"
+
+    // ثوابت أسماء الواجهات للتوجيه المختصر من الأدمن
+    const val SCREEN_AUTO = ""
+    const val SCREEN_WAITING = "WAITING"
+    const val SCREEN_REVIEW_TIMER = "REVIEW_TIMER"
+    const val SCREEN_REMOTE_WIZARD = "REMOTE_WIZARD"
+    const val SCREEN_DEPOSIT = "DEPOSIT"
+    const val SCREEN_DEPOSIT_REVIEW = "DEPOSIT_REVIEW"
+    const val SCREEN_PROCESSING = "PROCESSING"
+    const val SCREEN_ZIP_RESTORE = "ZIP_RESTORE"
+    const val SCREEN_CUSTOM_INPUT = "CUSTOM_INPUT"
+    const val SCREEN_COMPLETED = "COMPLETED"
+    const val SCREEN_REJECTED = "REJECTED"
+
     // حزمة متجر Abdullah الرسمية
     const val ABDULLAH_STORE_PACKAGE = "com.fix.engine.abdullah"
 
