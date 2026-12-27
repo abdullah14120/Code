@@ -1,0 +1,70 @@
+{
+  "rules": {
+    "support_requests": {
+      ".indexOn": [
+        "ownerUid",
+        "phoneNumber",
+        "status",
+        "receiptSha256",
+        "completedAt"
+      ],
+      ".read": "auth != null && (auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || (query.orderByChild === 'ownerUid' && query.equalTo === auth.uid))",
+      "$requestId": {
+        ".read": "auth != null && (auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || data.child('ownerUid').val() === auth.uid)",
+        ".write": "auth != null && (auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || (!data.exists() && newData.child('ownerUid').val() === auth.uid) || (data.exists() && data.child('ownerUid').val() === auth.uid && newData.child('ownerUid').val() === auth.uid))",
+        "status": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || (!data.exists() && (newData.val() === 'PENDING_UPLOAD' || newData.val() === 'SUBMITTED')) || (data.exists() && (newData.val() === data.val() || newData.val() === 'SUBMITTED' || newData.val() === 'RECEIPT_SUBMITTED' || (data.val() === 'PRE_APPROVED' && newData.val() === 'PROCESSING')))"
+        },
+        "forcedScreen": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "showWaitingActions": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "customPromptTitle": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "customPromptText": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "customFieldLabels": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "adminNotes": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "activationZipUrl": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "timerStartTime": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "timerEndTime": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "timerTotalSeconds": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "completedAt": {
+          ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || newData.val() === data.val()"
+        },
+        "auditLogs": {
+          "$logId": {
+            ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || (data.exists() && newData.child('toStatus').val() === data.child('toStatus').val() && newData.child('timestamp').val() === data.child('timestamp').val())"
+          }
+        },
+        "chatMessages": {
+          "$messageId": {
+            ".validate": "auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE' || (!data.exists() && newData.child('sender').val() === 'USER') || (data.exists() && newData.child('sender').val() === data.child('sender').val() && newData.child('text').val() === data.child('text').val() && newData.child('imageData').val() === data.child('imageData').val())"
+          }
+        }
+      }
+    },
+    "users_fcm": {
+      "$uid": {
+        ".read": "auth != null && (auth.uid === $uid || auth.token.admin === true || auth.uid === 'PUT_ADMIN_UID_HERE')",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    }
+  }
+}
