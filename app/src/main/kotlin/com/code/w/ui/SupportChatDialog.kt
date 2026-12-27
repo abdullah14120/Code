@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -32,6 +33,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -54,20 +56,59 @@ import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.*
 
-private val ChatDarkBg = Color(0xFF0B141A)
-private val ChatSurface = Color(0xFF111B21)
-private val ChatSurfaceElevated = Color(0xFF1F2C34)
-private val ChatGreenPrimary = Color(0xFF00A884)
-private val ChatGreenBright = Color(0xFF10B981)
-private val ChatGreenBubble = Color(0xFF005C4B)
-private val ChatAmber = Color(0xFFF59E0B)
-private val ChatRed = Color(0xFFEF4444)
-private val ChatTextPrimary = Color(0xFFF9FAFB)
-private val ChatTextSecondary = Color(0xFF9CA3AF)
+private data class ChatThemePalette(
+    val bg: Color,
+    val surface: Color,
+    val elevated: Color,
+    val primary: Color,
+    val primaryBright: Color,
+    val secondary: Color,
+    val myBubble: Color,
+    val danger: Color,
+    val warning: Color,
+    val textPrimary: Color,
+    val textSecondary: Color,
+    val border: Color
+)
 
-/**
- * زر التواصل المباشر مع الدعم الفني (يستبدل زر الواتساب ويفتح نافذة المحادثة مع عداد رسائل الأدمن الجديدة)
- */
+@Composable
+private fun rememberChatPalette(): ChatThemePalette {
+    val dark = isSystemInDarkTheme()
+    return remember(dark) {
+        if (dark) {
+            ChatThemePalette(
+                bg = Color(0xFF090D16),
+                surface = Color(0xFF111827),
+                elevated = Color(0xFF1B2436),
+                primary = Color(0xFF6366F1),
+                primaryBright = Color(0xFF818CF8),
+                secondary = Color(0xFF22D3EE),
+                myBubble = Color(0xFF312E81),
+                danger = Color(0xFFEF4444),
+                warning = Color(0xFFF59E0B),
+                textPrimary = Color(0xFFF8FAFC),
+                textSecondary = Color(0xFF94A3B8),
+                border = Color(0x18FFFFFF)
+            )
+        } else {
+            ChatThemePalette(
+                bg = Color(0xFFF4F7FB),
+                surface = Color(0xFFFFFFFF),
+                elevated = Color(0xFFEEF2F9),
+                primary = Color(0xFF4F46E5),
+                primaryBright = Color(0xFF6366F1),
+                secondary = Color(0xFF0891B2),
+                myBubble = Color(0xFFE0E7FF),
+                danger = Color(0xFFDC2626),
+                warning = Color(0xFFD97706),
+                textPrimary = Color(0xFF0F172A),
+                textSecondary = Color(0xFF64748B),
+                border = Color(0xFFE2E8F0)
+            )
+        }
+    }
+}
+
 @Composable
 fun LiveChatSupportButton(
     requestId: String,
@@ -75,6 +116,7 @@ fun LiveChatSupportButton(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val c = rememberChatPalette()
     var showChatDialog by remember { mutableStateOf(false) }
     var unreadAdminCount by remember { mutableIntStateOf(0) }
     var lastAdminMessage by remember { mutableStateOf<String?>(null) }
@@ -97,7 +139,7 @@ fun LiveChatSupportButton(
                     val text = child.child("text").getValue(String::class.java).orEmpty()
                     val hasImage = !child.child("imageData").getValue(String::class.java).isNullOrBlank()
                     if (sender == ChatMessage.SENDER_ADMIN) {
-                        latestMsgText = if (text.isNotBlank()) text else if (hasImage) "📷 أرسل الأدمن صورة مرفقة" else null
+                        latestMsgText = if (text.isNotBlank()) text else if (hasImage) "صورة مرفقة" else null
                         if (!isRead) unread++
                     }
                 }
@@ -117,12 +159,11 @@ fun LiveChatSupportButton(
     }
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // شريط تنبيه بارز إذا أرسل الأدمن ملاحظة أو طلب شيئاً من المستخدم
         if (unreadAdminCount > 0 && !lastAdminMessage.isNullOrBlank()) {
             Surface(
-                color = ChatGreenPrimary.copy(alpha = 0.18f),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.2.dp, ChatGreenBright),
+                color = c.primary.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, c.primaryBright),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { showChatDialog = true }
@@ -132,32 +173,23 @@ fun LiveChatSupportButton(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "💬 رسالة جديدة من الدعم الفني:",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = ChatGreenBright
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = lastAdminMessage.orEmpty(),
-                            fontSize = 13.sp,
-                            color = ChatTextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Surface(
-                        color = ChatRed,
-                        shape = CircleShape
-                    ) {
+                    Text(
+                        text = lastAdminMessage.orEmpty(),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(color = c.danger, shape = CircleShape) {
                         Text(
                             text = "$unreadAdminCount",
                             color = Color.White,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -169,40 +201,35 @@ fun LiveChatSupportButton(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = RoundedCornerShape(14.dp),
             border = BorderStroke(
-                width = if (unreadAdminCount > 0) 1.5.dp else 1.dp,
-                color = if (unreadAdminCount > 0) ChatAmber else ChatGreenBright.copy(alpha = 0.6f)
+                width = 1.dp,
+                color = if (unreadAdminCount > 0) c.primaryBright else c.border
             ),
-            colors = ButtonDefaults.outlinedButtonColors(
-                containerColor = ChatSurfaceElevated
-            )
+            colors = ButtonDefaults.outlinedButtonColors(containerColor = c.elevated)
         ) {
             Icon(
                 imageVector = Icons.Default.Email,
                 contentDescription = null,
-                tint = ChatGreenBright,
+                tint = c.secondary,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "تواصل مع الدعم الفني (محادثة مباشرة)",
-                fontSize = 13.sp,
+                text = "المحادثة",
+                fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = ChatTextPrimary
+                color = c.textPrimary
             )
             if (unreadAdminCount > 0) {
                 Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    color = ChatRed,
-                    shape = RoundedCornerShape(50)
-                ) {
+                Surface(color = c.danger, shape = RoundedCornerShape(50)) {
                     Text(
-                        text = "$unreadAdminCount جديد",
+                        text = "$unreadAdminCount",
                         color = Color.White,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                     )
                 }
             }
@@ -219,17 +246,15 @@ fun LiveChatSupportButton(
     }
 }
 
-/**
- * نافذة المحادثة المنبثقة (تعمل للمستخدم وللأدمن حسب المعامل currentRole)
- */
 @Composable
 fun SupportChatDialog(
     requestId: String,
     phoneNumber: String,
-    currentRole: String, // ChatMessage.SENDER_USER أو ChatMessage.SENDER_ADMIN
+    currentRole: String,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val c = rememberChatPalette()
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -247,7 +272,6 @@ fun SupportChatDialog(
             .child(DatabaseKeys.FIELD_CHAT_MESSAGES)
     }
 
-    // منتقي الصور من الاستوديو
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
@@ -260,13 +284,12 @@ fun SupportChatDialog(
                     selectedImageBitmap = pair.first
                     selectedImageBase64 = pair.second
                 } else {
-                    Toast.makeText(context, "تعذر قراءة الصورة المختارة", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "تعذر قراءة الصورة", Toast.LENGTH_SHORT).show()
                 }
             }
         }
     }
 
-    // الاستماع الفوري للرسائل وتعليم رسائل الطرف الآخر كمقروءة تلقائياً
     LaunchedEffect(requestId) {
         val listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
@@ -281,7 +304,6 @@ fun SupportChatDialog(
 
                     loaded.add(ChatMessage(id, sender, text, imageData, timestamp, isRead))
 
-                    // تعليم رسائل الطرف الآخر كمقروءة عند فتح النافذة
                     if (sender != currentRole && !isRead && child.key != null) {
                         chatRef.child(child.key!!).child("isRead").setValue(true)
                     }
@@ -294,7 +316,6 @@ fun SupportChatDialog(
         chatRef.addValueEventListener(listener)
     }
 
-    // التمرير التلقائي لآخر رسالة عند وصول رسالة جديدة
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
             listState.animateScrollToItem(messages.lastIndex)
@@ -324,7 +345,7 @@ fun SupportChatDialog(
                 selectedImageBitmap = null
                 selectedImageBase64 = ""
             } else {
-                Toast.makeText(context, "فشل إرسال الرسالة، تحقق من الاتصال", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "فشل الإرسال", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -335,20 +356,14 @@ fun SupportChatDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.95f)
-                .fillMaxHeight(0.86f),
-            shape = RoundedCornerShape(22.dp),
-            color = ChatDarkBg,
-            border = BorderStroke(1.2.dp, ChatGreenBright.copy(alpha = 0.45f))
+                .fillMaxWidth(0.94f)
+                .fillMaxHeight(0.84f),
+            shape = RoundedCornerShape(24.dp),
+            color = c.bg,
+            border = BorderStroke(1.dp, c.border)
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
-                // =========================================================
-                // 1. الشريط العلوي لنافذة المحادثة
-                // =========================================================
-                Surface(
-                    color = ChatSurface,
-                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f))
-                ) {
+                Surface(color = c.surface) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -362,109 +377,49 @@ fun SupportChatDialog(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
-                                    .background(ChatGreenBright.copy(alpha = 0.15f), CircleShape)
-                                    .border(1.dp, ChatGreenBright, CircleShape),
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(Brush.linearGradient(listOf(c.primary, c.secondary))),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Email,
                                     contentDescription = null,
-                                    tint = ChatGreenBright,
-                                    modifier = Modifier.size(20.dp)
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
-                            Column {
-                                Text(
-                                    text = if (currentRole == ChatMessage.SENDER_ADMIN) {
-                                        "محادثة المستخدم ($phoneNumber)"
-                                    } else {
-                                        "الدعم الفني المباشر"
-                                    },
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ChatTextPrimary
-                                )
-                                Text(
-                                    text = "متصل الآن • يمكنك إرسال نص أو إرفاق صورة",
-                                    fontSize = 11.sp,
-                                    color = ChatGreenBright
-                                )
-                            }
+                            Text(
+                                text = if (currentRole == ChatMessage.SENDER_ADMIN) phoneNumber else "الدعم الفني",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = c.textPrimary
+                            )
                         }
-
                         IconButton(onClick = onDismiss) {
                             Icon(
                                 imageVector = Icons.Default.Close,
-                                contentDescription = "إغلاق",
-                                tint = ChatTextSecondary
+                                contentDescription = null,
+                                tint = c.textSecondary
                             )
                         }
                     }
                 }
 
-                // =========================================================
-                // 2. شريط الرسائل السريعة للأدمن فقط
-                // =========================================================
-                if (currentRole == ChatMessage.SENDER_ADMIN) {
-                    Surface(color = ChatSurfaceElevated) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            val quickReplies = listOf(
-                                "أرسل لقطة شاشة للمشكلة",
-                                "افتح التطبيق الآن ولا تغلقه",
-                                "أرفق صورة السند هنا"
-                            )
-                            quickReplies.forEach { preset ->
-                                OutlinedButton(
-                                    onClick = { sendMessage(customText = preset) },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                                    modifier = Modifier.height(28.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    border = BorderStroke(1.dp, ChatGreenBright.copy(alpha = 0.4f))
-                                ) {
-                                    Text(preset, fontSize = 10.sp, color = ChatGreenBright)
-                                }
-                            }
-                        }
-                    }
-                }
+                HorizontalDivider(color = c.border)
 
-                // =========================================================
-                // 3. قائمة الرسائل
-                // =========================================================
                 if (messages.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxWidth()
-                            .padding(24.dp),
+                            .fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "لا توجد رسائل بعد في هذه المحادثة",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = ChatTextPrimary
-                            )
-                            Text(
-                                text = if (currentRole == ChatMessage.SENDER_ADMIN) {
-                                    "يمكنك إرسال ملاحظة فورية أو صورة للمستخدم وسيتم تنبيهه فوراً."
-                                } else {
-                                    "اكتب استفسارك أو أرفق صورة للمشكلة وسيقوم المختص بالرد عليك مباشرة هنا."
-                                },
-                                fontSize = 12.sp,
-                                color = ChatTextSecondary
-                            )
-                        }
+                        Text(
+                            text = "ابدأ المحادثة",
+                            fontSize = 13.sp,
+                            color = c.textSecondary
+                        )
                     }
                 } else {
                     LazyColumn(
@@ -474,54 +429,40 @@ fun SupportChatDialog(
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp),
                         contentPadding = PaddingValues(vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(messages, key = { it.id }) { msg ->
                             ChatBubbleItem(
                                 message = msg,
                                 isMine = msg.sender == currentRole,
+                                c = c,
                                 onImageClick = { bmp -> zoomBitmap = bmp }
                             )
                         }
                     }
                 }
 
-                // =========================================================
-                // 4. معاينة الصورة المختارة قبل الإرسال (إن وجدت)
-                // =========================================================
                 if (selectedImageBitmap != null) {
                     Surface(
-                        color = ChatSurfaceElevated,
-                        border = BorderStroke(1.dp, ChatGreenBright.copy(alpha = 0.4f)),
+                        color = c.elevated,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(14.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Image(
-                                    bitmap = selectedImageBitmap!!.asImageBitmap(),
-                                    contentDescription = "Preview",
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(RoundedCornerShape(8.dp)),
-                                    contentScale = ContentScale.Crop
-                                )
-                                Text(
-                                    text = "تم تجهيز الصورة للإرسال",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = ChatGreenBright
-                                )
-                            }
+                            Image(
+                                bitmap = selectedImageBitmap!!.asImageBitmap(),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(8.dp)),
+                                contentScale = ContentScale.Crop
+                            )
                             IconButton(
                                 onClick = {
                                     selectedImageBitmap = null
@@ -530,21 +471,15 @@ fun SupportChatDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "إزالة الصورة",
-                                    tint = ChatRed
+                                    contentDescription = null,
+                                    tint = c.danger
                                 )
                             }
                         }
                     }
                 }
 
-                // =========================================================
-                // 5. شريط الكتابة وزر إرفاق الصورة وزر الإرسال
-                // =========================================================
-                Surface(
-                    color = ChatSurface,
-                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.08f))
-                ) {
+                Surface(color = c.surface) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -552,18 +487,16 @@ fun SupportChatDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // زر إرفاق صورة من الجهاز
                         IconButton(
                             onClick = { imagePickerLauncher.launch("image/*") },
                             modifier = Modifier
                                 .size(44.dp)
-                                .background(ChatSurfaceElevated, CircleShape)
-                                .border(1.dp, ChatGreenBright.copy(alpha = 0.4f), CircleShape)
+                                .background(c.elevated, CircleShape)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
-                                contentDescription = "إرفاق صورة",
-                                tint = ChatGreenBright
+                                contentDescription = null,
+                                tint = c.secondary
                             )
                         }
 
@@ -571,46 +504,43 @@ fun SupportChatDialog(
                             value = inputText,
                             onValueChange = { inputText = it },
                             placeholder = {
-                                Text(
-                                    text = "اكتب رسالتك هنا...",
-                                    fontSize = 13.sp,
-                                    color = ChatTextSecondary
-                                )
+                                Text("رسالة...", fontSize = 13.sp, color = c.textSecondary)
                             },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(20.dp),
+                            shape = RoundedCornerShape(22.dp),
                             maxLines = 3,
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = ChatGreenBright,
-                                unfocusedBorderColor = Color.White.copy(alpha = 0.12f),
-                                focusedContainerColor = ChatSurfaceElevated,
-                                unfocusedContainerColor = ChatSurfaceElevated
+                                focusedBorderColor = c.primaryBright,
+                                unfocusedBorderColor = c.border,
+                                focusedContainerColor = c.elevated,
+                                unfocusedContainerColor = c.elevated
                             )
                         )
 
-                        // زر الإرسال
+                        val canSend = !isSending && (inputText.isNotBlank() || selectedImageBase64.isNotBlank())
                         IconButton(
                             onClick = { sendMessage() },
-                            enabled = !isSending && (inputText.isNotBlank() || selectedImageBase64.isNotBlank()),
+                            enabled = canSend,
                             modifier = Modifier
-                                .size(46.dp)
+                                .size(44.dp)
+                                .clip(CircleShape)
                                 .background(
-                                    if (inputText.isNotBlank() || selectedImageBase64.isNotBlank()) ChatGreenPrimary else ChatSurfaceElevated,
-                                    CircleShape
+                                    if (canSend) Brush.linearGradient(listOf(c.primary, c.secondary))
+                                    else Brush.linearGradient(listOf(c.elevated, c.elevated))
                                 )
                         ) {
                             if (isSending) {
                                 CircularProgressIndicator(
                                     color = Color.White,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Send,
-                                    contentDescription = "إرسال",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
+                                    contentDescription = null,
+                                    tint = if (canSend) Color.White else c.textSecondary,
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
@@ -620,7 +550,6 @@ fun SupportChatDialog(
         }
     }
 
-    // نافذة تكبير الصورة باللمس عند الضغط عليها داخل المحادثة
     if (zoomBitmap != null) {
         ZoomableChatImageDialog(
             bitmap = zoomBitmap!!,
@@ -633,68 +562,52 @@ fun SupportChatDialog(
 private fun ChatBubbleItem(
     message: ChatMessage,
     isMine: Boolean,
+    c: ChatThemePalette,
     onImageClick: (Bitmap) -> Unit
 ) {
     val sdf = remember { SimpleDateFormat("hh:mm a", Locale.US) }
-    val decodedImg = remember(message.imageData) {
-        decodeBase64Image(message.imageData)
-    }
+    val decodedImg = remember(message.imageData) { decodeBase64Image(message.imageData) }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (isMine) Arrangement.Start else Arrangement.End
     ) {
         Surface(
-            color = if (isMine) ChatGreenBubble else ChatSurfaceElevated,
+            color = if (isMine) c.myBubble else c.elevated,
             shape = RoundedCornerShape(
-                topStart = 16.dp,
-                topEnd = 16.dp,
-                bottomStart = if (isMine) 4.dp else 16.dp,
-                bottomEnd = if (isMine) 16.dp else 4.dp
+                topStart = 18.dp,
+                topEnd = 18.dp,
+                bottomStart = if (isMine) 4.dp else 18.dp,
+                bottomEnd = if (isMine) 18.dp else 4.dp
             ),
-            border = BorderStroke(
-                0.8.dp,
-                if (isMine) ChatGreenBright.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.08f)
-            ),
-            modifier = Modifier.widthIn(max = 290.dp)
+            modifier = Modifier.widthIn(max = 280.dp)
         ) {
-            Column(modifier = Modifier.padding(10.dp)) {
-                Text(
-                    text = if (message.sender == ChatMessage.SENDER_ADMIN) "الإدارة / الدعم الفني" else "المستخدم",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (message.sender == ChatMessage.SENDER_ADMIN) ChatGreenBright else ChatAmber
-                )
-
-                Spacer(modifier = Modifier.height(4.dp))
-
+            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (decodedImg != null) {
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 120.dp, max = 210.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .heightIn(min = 110.dp, max = 200.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable { onImageClick(decodedImg) },
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) {
                         Image(
                             bitmap = decodedImg.asImageBitmap(),
-                            contentDescription = "صورة مرفقة",
+                            contentDescription = null,
                             modifier = Modifier.fillMaxWidth(),
                             contentScale = ContentScale.Crop
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
                 }
 
                 if (message.text.isNotBlank()) {
                     Text(
                         text = message.text,
                         fontSize = 14.sp,
-                        color = ChatTextPrimary,
+                        color = c.textPrimary,
                         lineHeight = 20.sp
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
                 }
 
                 Row(
@@ -706,15 +619,15 @@ private fun ChatBubbleItem(
                         Text(
                             text = sdf.format(Date(message.timestamp)),
                             fontSize = 10.sp,
-                            color = ChatTextSecondary
+                            color = c.textSecondary
                         )
                     }
                     if (isMine) {
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = null,
-                            tint = if (message.isRead) ChatGreenBright else ChatTextSecondary,
-                            modifier = Modifier.size(13.dp)
+                            tint = if (message.isRead) c.secondary else c.textSecondary,
+                            modifier = Modifier.size(12.dp)
                         )
                     }
                 }
@@ -737,13 +650,13 @@ private fun ZoomableChatImageDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .fillMaxHeight(0.8f),
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(18.dp),
             color = Color.Black
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Image(
                     bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Zoomable Image",
+                    contentDescription = null,
                     modifier = Modifier
                         .fillMaxSize()
                         .pointerInput(Unit) {
@@ -776,7 +689,7 @@ private fun ZoomableChatImageDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "إغلاق",
+                        contentDescription = null,
                         tint = Color.White
                     )
                 }
