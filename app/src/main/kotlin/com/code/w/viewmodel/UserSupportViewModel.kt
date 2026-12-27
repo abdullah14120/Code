@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.code.w.model.SupportRequest
+import com.code.w.repository.RequestObservationResult
 import com.code.w.repository.SupportRepository
 import com.code.w.util.LocalNotificationHelper
 import com.code.w.util.ProcessedReceipt
@@ -15,6 +16,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -26,6 +28,9 @@ class UserSupportViewModel : ViewModel() {
 
     private val _currentRequest = MutableStateFlow<SupportRequest?>(null)
     val currentRequest: StateFlow<SupportRequest?> = _currentRequest.asStateFlow()
+
+    private val _isRequestDeleted = MutableStateFlow(false)
+    val isRequestDeleted: StateFlow<Boolean> = _isRequestDeleted.asStateFlow()
 
     private val _isSubmitting = MutableStateFlow(false)
     val isSubmitting: StateFlow<Boolean> = _isSubmitting.asStateFlow()
@@ -74,23 +79,52 @@ class UserSupportViewModel : ViewModel() {
         }
     }
 
+    fun submitCustomInput(
+        requestId: String,
+        responseText: String,
+        onComplete: (Boolean) -> Unit
+    ) {
+        _isUploading.value = true
+        repository.submitCustomInputResponse(requestId, responseText) { success ->
+            _isUploading.value = false
+            onComplete(success)
+        }
+    }
+
     fun startObservingRequest(requestId: String) {
         observeJob?.cancel()
+        _isRequestDeleted.value = false
         observeJob = viewModelScope.launch {
-            repository.observeRequest(requestId).collect { request: SupportRequest? ->
-                if (request != null) {
-                    val previousStatus = lastKnownStatus
-                    if (previousStatus != null && previousStatus != request.status) {
-                        LocalNotificationHelper.showStatusNotification(
-                            context = appContext,
-                            status = request.status,
-                            phoneNumber = request.phoneNumber
-                        )
-                    }
-                    lastKnownStatus = request.status
+            repository.observeRequestSafe(requestId)
+                .catch {
+                    _currentRequest.value = null
+                    _isRequestDeleted.value = true
                 }
-                _currentRequest.value = request
-            }
+                .collect { result ->
+                    when (result) {
+                        is RequestObservationResult.Found -> {
+                            val request = result.request
+                            val previousStatus = lastKnownStatus
+                            if (previousStatus != null && previousStatus != request.status) {
+                                runCatching {
+                                    LocalNotificationHelper.showStatusNotification(
+                                        context = appContext,
+                                        status = request.status,
+                                        phoneNumber = request.phoneNumber
+                                    )
+                                }
+                            }
+                            lastKnownStatus = request.status
+                            _isRequestDeleted.value = false
+                            _currentRequest.value = request
+                        }
+                        is RequestObservationResult.DeletedOrUnavailable -> {
+                            lastKnownStatus = null
+                            _currentRequest.value = null
+                            _isRequestDeleted.value = true
+                        }
+                    }
+                }
         }
     }
 
@@ -138,6 +172,7 @@ class UserSupportViewModel : ViewModel() {
         observeJob?.cancel()
         lastKnownStatus = null
         _currentRequest.value = null
+        _isRequestDeleted.value = false
         _attachedReceipt.value = null
         _isSharedFromExternalApp.value = false
     }
