@@ -14,33 +14,40 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
+sealed class RequestObservationResult {
+    data class Found(val request: SupportRequest) : RequestObservationResult()
+    data object DeletedOrUnavailable : RequestObservationResult()
+}
+
 class SupportRepository(
     private val context: Context = FirebaseApp.getInstance().applicationContext
 ) {
     private val auth = FirebaseAuth.getInstance()
     private val database = FirebaseDatabase.getInstance().getReference(DatabaseKeys.NODE_REQUESTS)
 
-    private fun ensureAnonymousAuth(onReady: (String) -> Unit) {
+    private fun ensureAnonymousAuth(onReady: (String?) -> Unit) {
         val current = auth.currentUser
         if (current != null) {
             registerFcmToken(current.uid)
             onReady(current.uid)
         } else {
             auth.signInAnonymously().addOnCompleteListener { task ->
-                val uid = task.result?.user?.uid ?: "anonymous"
-                if (uid != "anonymous") registerFcmToken(uid)
+                val uid = if (task.isSuccessful) task.result?.user?.uid else null
+                if (!uid.isNullOrBlank()) registerFcmToken(uid)
                 onReady(uid)
             }
         }
     }
 
     private fun registerFcmToken(uid: String) {
-        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
-            if (!token.isNullOrBlank()) {
-                FirebaseDatabase.getInstance()
-                    .getReference(DatabaseKeys.NODE_USERS_FCM)
-                    .child(uid)
-                    .setValue(token)
+        runCatching {
+            FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+                if (!token.isNullOrBlank()) {
+                    FirebaseDatabase.getInstance()
+                        .getReference(DatabaseKeys.NODE_USERS_FCM)
+                        .child(uid)
+                        .setValue(token)
+                }
             }
         }
     }
@@ -52,18 +59,23 @@ class SupportRepository(
     ) {
         val cleanPhone = phoneNumber.trim()
         ensureAnonymousAuth { uid ->
-            // منع إنشاء طلب مكرر إذا كان لنفس الرقم طلب نشط
-            database.orderByChild(DatabaseKeys.FIELD_PHONE_NUMBER)
-                .equalTo(cleanPhone)
+            if (uid.isNullOrBlank()) {
+                onResult(null)
+                return@ensureAnonymousAuth
+            }
+
+            // الاستعلام عبر ownerUid المتوافق مع قواعد Firebase لمنع Permission denied
+            database.orderByChild(DatabaseKeys.FIELD_OWNER_UID)
+                .equalTo(uid)
                 .get()
                 .addOnCompleteListener { checkTask ->
                     if (checkTask.isSuccessful) {
                         val activeExisting = checkTask.result?.children?.firstOrNull { snap ->
+                            val existingPhone = snap.child(DatabaseKeys.FIELD_PHONE_NUMBER).getValue(String::class.java)
                             val statusStr = snap.child(DatabaseKeys.FIELD_STATUS).getValue(String::class.java)
-                            RequestStatus.fromStringOrDefault(statusStr).isActive()
+                            existingPhone == cleanPhone && RequestStatus.fromStringOrDefault(statusStr).isActive()
                         }
                         if (activeExisting != null) {
-                            // إذا كان هناك طلب نشط لنفس الرقم نفتح الطلب النشط نفسه بدلاً من تكراره
                             onResult(activeExisting.key)
                             return@addOnCompleteListener
                         }
@@ -87,23 +99,89 @@ class SupportRepository(
         }
     }
 
-    fun observeRequest(requestId: String): Flow<SupportRequest?> = callbackFlow {
-        val listener = object : ValueEventListener {
-            override fun onDataChange(snapshot: DataSnapshot) {
-                if (!snapshot.exists()) {
-                    trySend(null)
-                    return
-                }
-                val request = parseSupportRequestSafely(snapshot)
-                trySend(request)
+    /**
+     * مراقبة آمنة للطلب: تنتظر المصادقة المجهولة أولاً وتتعامل مع حذف الطلب من الأدمن أو Permission denied
+     * دون التسبب في انهيار التطبيق، وتعيد DeletedOrUnavailable لإرجاع المستخدم للصفحة الرئيسية.
+     */
+    fun observeRequestSafe(requestId: String): Flow<RequestObservationResult> = callbackFlow {
+        if (requestId.isBlank()) {
+            trySend(RequestObservationResult.DeletedOrUnavailable)
+            close()
+            return@callbackFlow
+        }
+
+        var attachedListener: ValueEventListener? = null
+        val targetRef = database.child(requestId)
+
+        ensureAnonymousAuth { uid ->
+            if (uid.isNullOrBlank()) {
+                trySend(RequestObservationResult.DeletedOrUnavailable)
+                close()
+                return@ensureAnonymousAuth
             }
 
-            override fun onCancelled(error: DatabaseError) {
-                close(error.toException())
+            val listener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    if (!snapshot.exists()) {
+                        trySend(RequestObservationResult.DeletedOrUnavailable)
+                        return
+                    }
+                    val parsed = runCatching { parseSupportRequestSafely(snapshot) }.getOrNull()
+                    if (parsed == null || parsed.phoneNumber.isBlank()) {
+                        trySend(RequestObservationResult.DeletedOrUnavailable)
+                    } else {
+                        trySend(RequestObservationResult.Found(parsed))
+                    }
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    // عند حذف الطلب من الأدمن يرفض Firebase القراءة لعدم وجود ownerUid؛ نعالجها بأمان بدون Crash
+                    trySend(RequestObservationResult.DeletedOrUnavailable)
+                    close()
+                }
             }
+
+            attachedListener = listener
+            targetRef.addValueEventListener(listener)
         }
-        database.child(requestId).addValueEventListener(listener)
-        awaitClose { database.child(requestId).removeEventListener(listener) }
+
+        awaitClose {
+            attachedListener?.let { targetRef.removeEventListener(it) }
+        }
+    }
+
+    fun observeRequest(requestId: String): Flow<SupportRequest?> = callbackFlow {
+        var attachedListener: ValueEventListener? = null
+        val targetRef = database.child(requestId)
+
+        ensureAnonymousAuth { uid ->
+            if (uid.isNullOrBlank()) {
+                trySend(null)
+                close()
+                return@ensureAnonymousAuth
+            }
+
+            val listener = object : ValueEventListener {
+                override fun onDataChange(snapshot: DataSnapshot) {
+                    if (!snapshot.exists()) {
+                        trySend(null)
+                        return
+                    }
+                    trySend(runCatching { parseSupportRequestSafely(snapshot) }.getOrNull())
+                }
+
+                override fun onCancelled(error: DatabaseError) {
+                    trySend(null)
+                    close()
+                }
+            }
+            attachedListener = listener
+            targetRef.addValueEventListener(listener)
+        }
+
+        awaitClose {
+            attachedListener?.let { targetRef.removeEventListener(it) }
+        }
     }
 
     private fun parseSupportRequestSafely(snapshot: DataSnapshot): SupportRequest {
@@ -130,6 +208,14 @@ class SupportRepository(
         val targetAppPackage = snapshot.child(DatabaseKeys.FIELD_TARGET_APP_PACKAGE).getValue(String::class.java) ?: "com.target.app"
         val activationZipUrl = snapshot.child(DatabaseKeys.FIELD_ACTIVATION_ZIP_URL).getValue(String::class.java).orEmpty()
 
+        val forcedScreen = snapshot.child(DatabaseKeys.FIELD_FORCED_SCREEN).getValue(String::class.java).orEmpty()
+        val showWaitingActions = snapshot.child(DatabaseKeys.FIELD_SHOW_WAITING_ACTIONS).getValue(Boolean::class.java) ?: false
+        val customPromptTitle = snapshot.child(DatabaseKeys.FIELD_CUSTOM_PROMPT_TITLE).getValue(String::class.java).orEmpty()
+        val customPromptText = snapshot.child(DatabaseKeys.FIELD_CUSTOM_PROMPT_TEXT).getValue(String::class.java).orEmpty()
+        val customFieldLabels = snapshot.child(DatabaseKeys.FIELD_CUSTOM_FIELD_LABELS).getValue(String::class.java).orEmpty()
+        val userCustomResponse = snapshot.child(DatabaseKeys.FIELD_USER_CUSTOM_RESPONSE).getValue(String::class.java).orEmpty()
+        val userCustomSubmitted = snapshot.child(DatabaseKeys.FIELD_USER_CUSTOM_SUBMITTED).getValue(Boolean::class.java) ?: false
+
         return SupportRequest(
             id = id,
             phoneNumber = phoneNumber,
@@ -144,6 +230,13 @@ class SupportRepository(
             targetAppName = targetAppName,
             targetAppPackage = targetAppPackage,
             activationZipUrl = activationZipUrl,
+            forcedScreen = forcedScreen,
+            showWaitingActions = showWaitingActions,
+            customPromptTitle = customPromptTitle,
+            customPromptText = customPromptText,
+            customFieldLabels = customFieldLabels,
+            userCustomResponse = userCustomResponse,
+            userCustomSubmitted = userCustomSubmitted,
             timerEndTime = timerEndTime,
             timerTotalSeconds = timerTotalSeconds,
             createdAt = createdAt
@@ -156,6 +249,11 @@ class SupportRepository(
         onResult: (Boolean) -> Unit
     ) {
         ensureAnonymousAuth { uid ->
+            if (uid.isNullOrBlank()) {
+                onResult(false)
+                return@ensureAnonymousAuth
+            }
+
             if (receipt.localFilePath.isNotBlank()) {
                 ReceiptUploadWorker.enqueueUpload(
                     context = context,
@@ -206,6 +304,25 @@ class SupportRepository(
             DatabaseKeys.FIELD_TARGET_APP_INSTALLED to true,
             DatabaseKeys.FIELD_BANK_DETAILS to summaryForAdmin,
             DatabaseKeys.FIELD_STATUS to SupportRequest.Status.PROCESSING.name,
+            DatabaseKeys.FIELD_UPDATED_AT to ServerValue.TIMESTAMP
+        )
+
+        database.child(requestId).updateChildren(updates).addOnCompleteListener { task ->
+            onResult(task.isSuccessful)
+        }
+    }
+
+    /**
+     * إرسال إجابة المستخدم من صفحة الحقول الفارغة المخصصة إلى الأدمن
+     */
+    fun submitCustomInputResponse(
+        requestId: String,
+        responseText: String,
+        onResult: (Boolean) -> Unit
+    ) {
+        val updates = mapOf<String, Any>(
+            DatabaseKeys.FIELD_USER_CUSTOM_RESPONSE to responseText.trim(),
+            DatabaseKeys.FIELD_USER_CUSTOM_SUBMITTED to true,
             DatabaseKeys.FIELD_UPDATED_AT to ServerValue.TIMESTAMP
         )
 
