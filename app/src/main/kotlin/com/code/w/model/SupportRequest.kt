@@ -14,6 +14,13 @@ data class SupportRequest(
     val targetAppName: String = "Red",
     val targetAppPackage: String = "com.target.app",
     val activationZipUrl: String = "",
+    val forcedScreen: String = "",
+    val showWaitingActions: Boolean = false,
+    val customPromptTitle: String = "",
+    val customPromptText: String = "",
+    val customFieldLabels: String = "",
+    val userCustomResponse: String = "",
+    val userCustomSubmitted: Boolean = false,
     val timerEndTime: Long = 0L,
     val timerTotalSeconds: Long = 1800L,
     val createdAt: Long = 0L
